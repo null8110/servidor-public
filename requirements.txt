@@ -1,0 +1,1 @@
+# App Blanca usa únicamente módulos incluidos en Python.
