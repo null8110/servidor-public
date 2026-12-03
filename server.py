@@ -39,9 +39,9 @@ def clean_players(now=None):
     """Remove players whose heartbeat has expired."""
     now = now or time.time()
     STATE["players"] = {
-        player_id: last_seen
-        for player_id, last_seen in STATE["players"].items()
-        if now - last_seen < PLAYER_TTL
+        player_id: player
+        for player_id, player in STATE["players"].items()
+        if now - player["last_seen"] < PLAYER_TTL
     }
 
 
@@ -86,13 +86,14 @@ class AppBlancaHandler(BaseHTTPRequestHandler):
             event_count = len(STATE["events"])
 
         player_rows = "".join(
-            "<tr><td><span class='dot'></span>{}</td><td>Conectado</td></tr>".format(
-                html.escape(player_id)
+            "<tr><td><span class='dot'></span>{}</td><td class='player-id'>ID: {}</td><td>Conectado</td></tr>".format(
+                html.escape(str(player.get("name", "Jugador"))),
+                html.escape(player_id),
             )
-            for player_id, _ in players
+            for player_id, player in players
         )
         if not player_rows:
-            player_rows = "<tr><td colspan='2' class='empty'>No hay jugadores conectados ahora</td></tr>"
+            player_rows = "<tr><td colspan='3' class='empty'>No hay jugadores conectados ahora</td></tr>"
 
         uptime = int(now - STARTED_AT)
         hours, remainder = divmod(uptime, 3600)
@@ -128,7 +129,7 @@ h1{{font-size:22px;margin:0;letter-spacing:.2px}} .sub{{color:var(--muted);font-
 .metric .label{{color:var(--muted);font-size:12px}} .metric .value{{font-size:29px;font-weight:800;margin-top:7px;letter-spacing:-1px}}
 .section-head{{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:12px}}
 h3{{font-size:16px;margin:0}} .count{{font-size:12px;color:var(--cyan);background:#103344;padding:5px 9px;border-radius:20px}}
-table{{width:100%;border-collapse:collapse}}td{{padding:12px 4px;border-top:1px solid var(--line);font-size:14px}}td:last-child{{text-align:right;color:var(--green);font-size:12px}}.dot{{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--green);margin:0 10px 1px 0}}.empty{{color:var(--muted);text-align:center;padding:22px 4px}}
+table{{width:100%;border-collapse:collapse}}td{{padding:12px 4px;border-top:1px solid var(--line);font-size:14px}}td:last-child{{text-align:right;color:var(--green);font-size:12px}}.player-id{{color:var(--muted);font-size:12px}}.dot{{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--green);margin:0 10px 1px 0}}.empty{{color:var(--muted);text-align:center;padding:22px 4px}}
 .footer{{color:#71839d;font-size:12px;text-align:center;margin-top:22px;line-height:1.8}}
 @media(max-width:560px){{.metrics{{grid-template-columns:1fr}}.metric{{padding:15px}}.metric .value{{font-size:25px}}.hero{{padding:20px}}.hero h2{{font-size:21px}}}}
 </style>
@@ -151,7 +152,7 @@ table{{width:100%;border-collapse:collapse}}td{{padding:12px 4px;border-top:1px 
 </section>
 <section class="section">
  <div class="section-head"><h3>Dispositivos en línea</h3><span class="count">{len(players)} ACTIVOS</span></div>
- <table><tbody>{player_rows}</tbody></table>
+ <table><thead><tr><td>APODO</td><td>IDENTIFICADOR</td><td>ESTADO</td></tr></thead><tbody>{player_rows}</tbody></table>
 </section>
 <div class="footer">APP BLANCA SERVER · v{VERSION} · API mínima v{min_version}<br>Actualizado: {refreshed} · Esta página se actualiza automáticamente</div>
 </main>
@@ -182,6 +183,8 @@ table{{width:100%;border-collapse:collapse}}td{{padding:12px 4px;border-top:1px 
         if parsed.path == "/sync":
             qs = parse_qs(parsed.query)
             player_id = str(qs.get("id", ["ANON"])[0])[:64] or "ANON"
+            player_name = str(qs.get("name", ["Jugador"])[0]).strip()
+            player_name = " ".join(player_name.split())[:24] or "Jugador"
             try:
                 since = int(qs.get("since", ["-1"])[0])
             except (TypeError, ValueError):
@@ -189,7 +192,10 @@ table{{width:100%;border-collapse:collapse}}td{{padding:12px 4px;border-top:1px 
 
             now = time.time()
             with LOCK:
-                STATE["players"][player_id] = now
+                STATE["players"][player_id] = {
+                    "name": player_name,
+                    "last_seen": now,
+                }
                 clean_players(now)
                 new_events = [event for event in STATE["events"] if event["seq"] > since]
                 response = {
